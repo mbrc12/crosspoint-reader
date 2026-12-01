@@ -37,6 +37,7 @@
 #include <cstring>
 #include <string_view>
 
+#include "AiConfiguration.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
@@ -332,6 +333,8 @@ class CrossPointWebServer::RouteHandler final : public RequestHandler {
         {"/settings", HTTP_GET, [](S& s) { s.handleSettingsPage(); }, nullptr},
         {"/api/settings", HTTP_GET, [](S& s) { s.handleGetSettings(); }, nullptr},
         {"/api/settings", HTTP_POST, [](S& s) { s.handlePostSettings(); }, nullptr},
+        {"/api/ai/config", HTTP_GET, [](S& s) { s.handleGetAiConfiguration(); }, nullptr},
+        {"/api/ai/config", HTTP_POST, [](S& s) { s.handlePostAiConfiguration(); }, nullptr},
 
         {"/fonts", HTTP_GET, [](S& s) { s.handleFontsPage(); }, nullptr},
         {"/api/fonts", HTTP_GET, [](S& s) { s.handleFontList(); }, nullptr},
@@ -2091,7 +2094,79 @@ const char* pluginContentType(const String& file) {
   return "application/octet-stream";
 }
 
+// Rejects a configuration the clients would refuse later, so an unusable
+// destination can never replace a working one. Endpoints must be https and
+// carry no query or fragment: the AI clients append a fixed API path.
+bool validAiConfiguration(const int provider, const char* endpoint, const char* key) {
+  if (provider < 0 || provider > static_cast<int>(AiProvider::OpenAiCompatible) ||
+      provider == static_cast<int>(AiProvider::OpenAiChatGpt)) {
+    return false;
+  }
+  const size_t endpointLength = strnlen(endpoint, AiConfiguration::MAX_ENDPOINT_BYTES + 1);
+  if (endpointLength > AiConfiguration::MAX_ENDPOINT_BYTES || strpbrk(endpoint, "\r\n")) return false;
+  if (provider == static_cast<int>(AiProvider::OpenAiCompatible) &&
+      (endpointLength < 8 || strncmp(endpoint, "https://", 8) != 0 || strpbrk(endpoint, "?#") != nullptr)) {
+    return false;
+  }
+  if (key) {
+    const size_t keyLength = strnlen(key, AiConfiguration::MAX_KEY_BYTES + 1);
+    if (keyLength > AiConfiguration::MAX_KEY_BYTES || strpbrk(key, "\r\n")) return false;
+  }
+  return true;
+}
+
 }  // namespace
+
+void CrossPointWebServer::handleGetAiConfiguration() const {
+  auto configuration = makeUniqueNoThrow<AiConfiguration>();
+  if (!configuration || !AiConfigurationStore::load(*configuration)) {
+    server->send(503, "application/json", "{\"error\":\"configuration unavailable\"}");
+    return;
+  }
+  JsonDocument response;
+  response["provider"] = static_cast<uint8_t>(configuration->provider);
+  response["endpoint"] = configuration->endpoint;
+  response["model"] = configuration->model;
+  response["hasKey"] = configuration->apiKey[0] != '\0';
+  sendJson(response);
+}
+
+void CrossPointWebServer::handlePostAiConfiguration() {
+  JsonDocument request;
+  if (!readJsonBody(request)) return;
+  auto configuration = makeUniqueNoThrow<AiConfiguration>();
+  if (!configuration || !AiConfigurationStore::load(*configuration)) {
+    server->send(503, "application/json", "{\"error\":\"configuration unavailable\"}");
+    return;
+  }
+  if (!request["provider"].is<int>() || !request["endpoint"].is<const char*>()) {
+    server->send(400, "application/json", "{\"error\":\"invalid configuration\"}");
+    return;
+  }
+  const int provider = request["provider"].as<int>();
+  const char* endpoint = request["endpoint"].as<const char*>();
+  const char* key = request["apiKey"].is<const char*>() ? request["apiKey"].as<const char*>() : nullptr;
+  if (!validAiConfiguration(provider, endpoint, key)) {
+    server->send(400, "application/json", "{\"error\":\"invalid configuration\"}");
+    return;
+  }
+  // A destination change invalidates both the credential and the chosen model:
+  // a key issued for one provider must never reach another, and a model id only
+  // exists for the provider it was listed from. The device picks the model.
+  if (provider != static_cast<int>(configuration->provider) || strcmp(endpoint, configuration->endpoint) != 0) {
+    configuration->apiKey[0] = '\0';
+    configuration->model[0] = '\0';
+  }
+  configuration->provider = static_cast<AiProvider>(provider);
+  memcpy(configuration->endpoint, endpoint, strlen(endpoint) + 1);
+  if (key) memcpy(configuration->apiKey, key, strlen(key) + 1);
+  if (!AiConfigurationStore::save(*configuration)) {
+    server->send(500, "application/json", "{\"error\":\"save failed\"}");
+    return;
+  }
+  memset(configuration->apiKey, 0, sizeof(configuration->apiKey));
+  server->send(200, "application/json", "{\"ok\":true}");
+}
 
 bool CrossPointWebServer::readJsonBody(JsonDocument& out) const {
   if (!server->hasArg("plain")) {

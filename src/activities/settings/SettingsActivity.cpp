@@ -195,6 +195,7 @@ void SettingsActivity::rebuildSettings() {
   addAction(SettingsSection::Library, StrId::STR_LIBRARY_REBUILD, SettingAction::RefreshLibrary);
 
   addAction(SettingsSection::Network, StrId::STR_WIFI_NETWORKS, SettingAction::Network);
+  addAction(SettingsSection::Network, StrId::STR_AI_CONFIGURATION, SettingAction::AiConfiguration);
   if (bleturner::status().compiledIn) {
     addAction(SettingsSection::Network, StrId::STR_BT_PAGE_TURNER, SettingAction::Bluetooth);
   }
@@ -440,6 +441,9 @@ void SettingsActivity::toggleSelectedSetting() {
         });
         break;
       }
+      case SettingAction::AiConfiguration:
+        activityManager.goToFileTransfer();
+        break;
       case SettingAction::Bluetooth: {
         auto activity = makeUniqueNoThrow<BleSettingsActivity>(renderer, mappedInput);
         if (!activity) {

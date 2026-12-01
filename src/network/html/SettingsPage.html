@@ -52,6 +52,32 @@
 
   <div id="wifi-container"></div>
   <div id="opds-container"></div>
+  <div class="card" id="ai-container">
+    <h2>AI provider</h2>
+    <div class="setting-row">
+      <label class="setting-name" for="ai-provider">Provider</label>
+      <span class="setting-control"><select id="ai-provider">
+        <option value="0">Not configured</option>
+        <option value="1">OpenCode Go</option>
+        <option value="2">OpenAI API</option>
+        <option value="4">Anthropic API</option>
+        <option value="5">OpenAI-compatible API</option>
+      </select></span>
+    </div>
+    <div class="setting-row">
+      <label class="setting-name" for="ai-endpoint">Custom endpoint</label>
+      <span class="setting-control"><input type="text" id="ai-endpoint" maxlength="256" placeholder="https://example.com/v1"></span>
+    </div>
+    <div class="setting-row">
+      <label class="setting-name" for="ai-key">API key</label>
+      <span class="setting-control"><input type="password" id="ai-key" maxlength="256" autocomplete="new-password"></span>
+    </div>
+    <p>API keys are sent to this device over the local network without encryption.</p>
+    <div class="item-actions">
+      <button class="btn-small btn-save-server" onclick="saveAiConfiguration(false)">Save</button>
+      <button class="btn-small btn-delete" onclick="saveAiConfiguration(true)">Delete API key</button>
+    </div>
+  </div>
 
   </main>
 <!--#include file="shared/Footer.html.inc" -->
@@ -649,6 +675,45 @@
     }
   }
 
+  async function loadAiConfiguration() {
+    try {
+      const response = await fetch('/api/ai/config');
+      if (!response.ok) throw new Error('Could not load AI configuration');
+      const config = await response.json();
+      document.getElementById('ai-provider').value = String(config.provider);
+      document.getElementById('ai-endpoint').value = config.endpoint;
+      const key = document.getElementById('ai-key');
+      key.value = '';
+      key.placeholder = config.hasKey ? '(unchanged)' : '';
+    } catch (error) {
+      showWebToast(error.message, true);
+    }
+  }
+
+  async function saveAiConfiguration(deleteKey) {
+    const key = document.getElementById('ai-key').value;
+    const config = {
+      provider: Number(document.getElementById('ai-provider').value),
+      endpoint: document.getElementById('ai-endpoint').value.trim()
+    };
+    if (deleteKey || key) config.apiKey = deleteKey ? '' : key;
+    try {
+      const response = await fetch('/api/ai/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(config)
+      });
+      if (!response.ok) throw new Error('Could not save AI configuration');
+      // Clear before the reload: a failed reload must not leave the submitted
+      // key readable in the page, or resubmit it on the next destination change.
+      document.getElementById('ai-key').value = '';
+      showWebToast('AI configuration saved', false);
+      await loadAiConfiguration();
+    } catch (error) {
+      showWebToast(error.message, true);
+    }
+  }
+
   // Sequential, not concurrent: the device's web server handles one client
   // connection at a time, and simultaneous fetches on page load can
   // stall long enough inside a single response to trip the firmware watchdog.
@@ -656,6 +721,7 @@
     await loadSettings();
     await loadWifiNetworks();
     await loadOpdsServers();
+    await loadAiConfiguration();
   })();
 </script>
 </body>

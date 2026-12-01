@@ -22,6 +22,7 @@ enum class SettingAction {
   KOReaderSync,
   OPDSBrowser,
   Network,
+  AiConfiguration,
   Bluetooth,
   ClearCache,
   RefreshLibrary,

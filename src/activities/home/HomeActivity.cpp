@@ -28,8 +28,26 @@
 #include "fontIds.h"
 #include "util/BookProgress.h"
 
+namespace {
+struct HomeMenuWindow {
+  int first;
+  int count;
+};
+
+HomeMenuWindow homeMenuWindow(const GfxRenderer& renderer, const ThemeMetrics& metrics, const int count,
+                              const int selected) {
+  const int top = metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset;
+  const int rowHeight = GUI.getMenuRowHeight(renderer);
+  const int stride = std::max(1, rowHeight + metrics.menuSpacing);
+  const int available = std::max(0, renderer.getScreenHeight() - metrics.buttonHintsHeight - top);
+  const int visible = std::clamp((available + metrics.menuSpacing) / stride, 1, count);
+  const int first = std::clamp(selected - visible + 1, 0, count - visible);
+  return {first, visible};
+}
+}  // namespace
+
 int HomeActivity::getMenuItemCount() const {
-  int count = 4;  // File Browser, Library, File transfer, Settings
+  int count = 5;  // File Browser, Library, File transfer, AI models, Settings
   if (!recentBooks.empty()) {
     count += recentBooks.size();
   }
@@ -353,6 +371,9 @@ void HomeActivity::loop() {
       case HomeMenuItem::FILE_TRANSFER:
         onFileTransferOpen();
         break;
+      case HomeMenuItem::AI_MODELS:
+        onAiModelsOpen();
+        break;
       case HomeMenuItem::SETTINGS_MENU:
         onSettingsOpen();
         break;
@@ -469,11 +490,14 @@ void HomeActivity::loop() {
   // Row height from the theme, not the metrics table: RoundedRaff draws
   // font-derived rows and the touch grid must match the visuals exactly.
   const int menuRowHeight = GUI.getMenuRowHeight(renderer);
-  const auto menuTouch = mappedInput.rowTouch(menuRow, menuTop, menuRowHeight + metrics.menuSpacing, renderedMenuCount,
-                                              0, INT32_MAX, menuRowHeight);
+  const int menuSelected = metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - recentBooks.size();
+  const auto window = homeMenuWindow(renderer, metrics, renderedMenuCount, menuSelected);
+  const auto menuTouch = mappedInput.rowTouch(menuRow, menuTop, menuRowHeight + metrics.menuSpacing, window.count, 0,
+                                              INT32_MAX, menuRowHeight);
   if (menuTouch != MappedInputManager::RowTouch::None) {
-    const int touchedIndex =
-        metrics.homeContinueReadingInMenu ? menuRow : menuRow + static_cast<int>(recentBooks.size());
+    const int touchedIndex = metrics.homeContinueReadingInMenu
+                                 ? menuRow + window.first
+                                 : menuRow + window.first + static_cast<int>(recentBooks.size());
     if (menuTouch == MappedInputManager::RowTouch::Down) {
       if (selectorIndex != touchedIndex) {
         selectorIndex = touchedIndex;
@@ -566,9 +590,9 @@ void HomeActivity::render(RenderLock&&) {
                           std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
 
   // Build menu items dynamically
-  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER),
+  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER), tr(STR_AI_MODELS),
                                         tr(STR_SETTINGS_TITLE)};
-  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Settings};
+  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Wifi, Settings};
 
   if (slotItem() != HomeMenuItem::NONE) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
@@ -581,15 +605,16 @@ void HomeActivity::render(RenderLock&&) {
     menuIcons.insert(menuIcons.begin(), Book);
   }
 
+  const int menuSelected = metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - recentBooks.size();
+  const auto window = homeMenuWindow(renderer, metrics, static_cast<int>(menuItems.size()), menuSelected);
   GUI.drawButtonMenu(
       renderer,
       Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset, content.width,
            pageHeight - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
                          metrics.homeMenuTopOffset + metrics.buttonHintsHeight)},
-      static_cast<int>(menuItems.size()),
-      metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - recentBooks.size(),
-      [&menuItems](int index) { return std::string(menuItems[index]); },
-      [&menuIcons](int index) { return menuIcons[index]; });
+      window.count, menuSelected - window.first,
+      [&menuItems, &window](int index) { return std::string(menuItems[index + window.first]); },
+      [&menuIcons, &window](int index) { return menuIcons[index + window.first]; });
 
   const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT), tr(STR_DIR_UP),
                                             tr(STR_DIR_DOWN));
@@ -614,6 +639,8 @@ void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 void HomeActivity::onSettingsOpen() { activityManager.goToSettings(); }
 
 void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
+
+void HomeActivity::onAiModelsOpen() { activityManager.goToAiModels(); }
 
 void HomeActivity::onOpdsBrowserOpen() { activityManager.goToBrowser(); }
 
