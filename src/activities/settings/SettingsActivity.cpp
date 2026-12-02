@@ -34,6 +34,7 @@
 #include "SilentRestart.h"
 #include "StatusBarSettingsActivity.h"
 #include "TextSettingsActivity.h"
+#include "activities/network/AiConfigActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
 #include "components/UITheme.h"
@@ -441,9 +442,15 @@ void SettingsActivity::toggleSelectedSetting() {
         });
         break;
       }
-      case SettingAction::AiConfiguration:
-        activityManager.goToFileTransfer();
+      case SettingAction::AiConfiguration: {
+        auto activity = makeUniqueNoThrow<AiConfigActivity>(renderer, mappedInput);
+        if (!activity) {
+          LOG_ERR("SETTINGS", "OOM: AiConfigActivity");
+          return;
+        }
+        startActivityForResult(std::move(activity), [this](const ActivityResult&) { requestUpdate(); });
         break;
+      }
       case SettingAction::Bluetooth: {
         auto activity = makeUniqueNoThrow<BleSettingsActivity>(renderer, mappedInput);
         if (!activity) {

@@ -1,5 +1,7 @@
 #include "AiPromptActivity.h"
 
+#include <AiConfiguration.h>
+#include <AiProtocol.h>
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalMemory.h>
@@ -14,7 +16,6 @@
 #include "components/CatalogScreens.h"
 #include "components/UITheme.h"
 #include "network/AiChatClient.h"
-#include "network/AiConfiguration.h"
 #include "network/AiProviderInfo.h"
 
 namespace fui = freeink::ui;
@@ -76,9 +77,7 @@ bool AiPromptActivity::appendDelta(void* context, const char* delta, const size_
   return true;
 }
 
-void AiPromptActivity::refreshText() {
-  text = markdownToPlainText(raw.data(), raw.size(), MAX_TEXT);
-}
+void AiPromptActivity::refreshText() { text = markdownToPlainText(raw.data(), raw.size(), MAX_TEXT); }
 
 uint32_t AiPromptActivity::paginate(UiScreen& screen) {
   const fui::Rect band = screen.contentRect();
@@ -93,17 +92,15 @@ uint32_t AiPromptActivity::paginate(UiScreen& screen) {
   lines.reserve(perPage * 2 + 4);
   const fui::TextStyle style = screen.theme().bodyText;
   fui::textAreaWalk(screen.target(), band.width, text.c_str(), style,
-                    [&lines](uint32_t, const fui::TextAreaLine& line) {
-                      lines.push_back(Line{line.start, line.len});
-                    });
+                    [&lines](uint32_t, const fui::TextAreaLine& line) { lines.push_back(Line{line.start, line.len}); });
   const uint32_t pages = lines.empty() ? 1 : (static_cast<uint32_t>(lines.size()) + perPage - 1) / perPage;
   static uint32_t loggedLines = UINT32_MAX;
   static uint32_t loggedPerPage = UINT32_MAX;
   if (loggedLines != lines.size() || loggedPerPage != perPage) {
     loggedLines = static_cast<uint32_t>(lines.size());
     loggedPerPage = perPage;
-    LOG_INF("AI", "Layout lines=%u perPage=%u pages=%u width=%d height=%d", loggedLines,
-            static_cast<unsigned>(perPage), static_cast<unsigned>(pages), band.width, band.height);
+    LOG_INF("AI", "Layout lines=%u perPage=%u pages=%u width=%d height=%d", loggedLines, static_cast<unsigned>(perPage),
+            static_cast<unsigned>(pages), band.width, band.height);
   }
   if (followTail) page = pages - 1;
   if (page >= pages) page = pages - 1;
@@ -202,16 +199,18 @@ void AiPromptActivity::startBrowse() {
     fail(StrId::STR_MEMORY_ERROR);
     return;
   }
-  const AiChatClient::Message message{AiChatClient::Role::User, PROMPT};
-  const AiChatClient::Request request{nullptr, &message, 1, SESSION_ID};
+  ai::Request request;
+  request.messages.push_back(ai::Message{true, PROMPT});
+  request.sessionId = SESSION_ID;
   int status = 0;
-  const auto result = AiChatClient::stream(*configuration, request, appendDelta, this, pollCancel, this, status);
+  const auto result = AiChatClient::converse(*configuration, request, appendDelta, this, AiChatClient::ToolHandler{},
+                                             pollCancel, this, status);
   streaming = false;
   refreshText();
   LOG_INF("AI", "Prompt result=%d status=%d bytes=%u", static_cast<int>(result), status,
           static_cast<unsigned>(raw.size()));
   if (result == AiChatClient::Result::Cancelled) {
-    onGoHome(HomeMenuItem::AI_MODELS);
+    onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }
   {

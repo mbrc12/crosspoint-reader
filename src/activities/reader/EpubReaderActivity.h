@@ -38,6 +38,10 @@ class EpubReaderActivity final : public ReaderActivity {
   int cachedChapterTotalPageCount = 0;
   std::optional<uint32_t> cachedVisibleTextOffset;
   std::optional<uint32_t> currentPageVisibleOffset;
+  // Furthest point read in this book this session, as chapter plus offset. The
+  // AI boundary uses it so paging back does not re-hide text already read.
+  uint16_t aiReadChapter = 0;
+  uint32_t aiReadOffset = 0;
   std::optional<uint32_t> pendingOffsetJump;
   unsigned long lastPageTurnTime = 0UL;
   unsigned long pageTurnDuration = 0UL;
@@ -217,6 +221,9 @@ class EpubReaderActivity final : public ReaderActivity {
   void activateMoreRow(int row);
   void openFootnoteSelect(bool reopenMenuOnCancel);
   void openDictionaryWordSelect();
+  // Opens the book chat with the spoiler boundary set to the end of what has
+  // been read so far: the furthest page reached, not just this page.
+  void openAiChat();
   // Selection to restore when returning from a dictionary lookup.
   ClipSelectionActivity::Selection pendingLookupSelection;
   ClipSelectionActivity::Selection lookupReturnSelection;

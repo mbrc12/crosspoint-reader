@@ -907,3 +907,76 @@ Book moves rename the store and its `.deleted` journal (plus recovery sidecars)
 together. The stored source path is informational and is refreshed on the next
 save; the current file path selects the store. Local book deletion cleans up all
 of these sidecars but preserves the independent `My Clippings.txt` export.
+
+## AI digest (`/.crosspoint/epub_<hash>/ai_index.bin` and `ai_text.bin`)
+
+Version 1. The digest is a book's visible text in the reader's own coordinates,
+so a model tool can ask for an exact character range without re-parsing XHTML.
+Two files: `ai_index.bin` holds the map, `ai_text.bin` holds the text.
+
+Coordinates are chapter-relative UTF-8 codepoint offsets, the same unit as
+`Page::visibleTextOffset`. A range read converts a character offset to a byte
+offset through sparse checkpoints, so it never scans the chapter.
+
+### `ai_index.bin`
+
+Header, 16 bytes:
+
+| field | type | meaning |
+| --- | --- | --- |
+| magic | `u32` | `0x47444941`, the ASCII bytes `AIDG` read little-endian |
+| version | `u16` | format version, currently 1 |
+| chapterCount | `u16` | number of chapter records, at most 4096 |
+| indexBytes | `u32` | total size of this file, including header and table |
+| textBytes | `u32` | total size of `ai_text.bin` |
+
+Then `chapterCount` × `u32` record offsets, absolute within `ai_index.bin`. The
+table starts at offset 16. Each record follows the table in write order, but
+nothing requires that, so readers use the table.
+
+Chapter record:
+
+| field | type | meaning |
+| --- | --- | --- |
+| spine | `u16` | EPUB spine index the text came from |
+| titleBytes | `u16` | byte length of the title, at most 192 |
+| charCount | `u32` | visible codepoints in this chapter |
+| textStart | `u32` | byte offset of the chapter's first byte in `ai_text.bin` |
+| textBytes | `u32` | byte length of the chapter's text |
+| checkpointCount | `u32` | number of following checkpoint entries |
+| title | `char[titleBytes]` | UTF-8, not NUL-terminated |
+| checkpoints | `u32[checkpointCount]` | byte offsets relative to `textStart` |
+
+Checkpoint entry `k` is the byte offset of codepoint `k * 128`, so entry 0 is
+always 0 and `checkpointCount` is `1 + floor(charCount / 128)`. To resolve a
+character offset `c`, read checkpoint `c / 128`, seek to `textStart + value`,
+then walk forward fewer than 128 codepoints.
+
+### `ai_text.bin`
+
+The chapters' visible text, concatenated in record order, UTF-8, no separators
+between chapters and no terminating NUL. Each chapter occupies exactly
+`textBytes` bytes. The text already contains the extractor's own block breaks,
+so paragraph boundaries survive.
+
+### Reading rules
+
+- A reader loads the header and the record-offset table only; chapter records
+  are read on demand.
+- Validation on open: magic, `version`, `chapterCount <= 4096`, `indexBytes` and
+  `textBytes` within the real file sizes, and every record offset inside the
+  record area. A chapter record is rejected when `titleBytes > 192`,
+  `checkpointCount` exceeds `1 + charCount / 128`, or its text range falls
+  outside `ai_text.bin`.
+- Offsets are codepoints, and a codepoint split across two source buffers counts
+  once: the writer carries up to three bytes to the next call.
+- A range read clamps the end to `charCount`, stops at the caller's byte cap,
+  and returns an empty string for an empty or out-of-range start.
+- The chat builds the files when either is missing. An existing unsupported or
+  invalid digest is rejected when opened; it is not automatically rebuilt.
+  The cache directory is keyed by the book path, not its contents. Replacing a
+  book at the same path does not by itself invalidate its digest. The files are
+  removed with the rest of that book's cache.
+
+Rough sizes for a 500 KB novel (about 120 chapters): `ai_text.bin` ≈ 500 KB and
+`ai_index.bin` ≈ 20 KB, dominated by the 4-byte checkpoint every 128 characters.

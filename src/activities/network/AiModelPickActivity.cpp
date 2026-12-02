@@ -143,7 +143,7 @@ void AiModelPickActivity::startBrowse() {
   LOG_INF("AI", "Model list result=%d status=%d count=%u", static_cast<int>(result), status,
           static_cast<unsigned>(count));
   if (result == AiModelClient::Result::Cancelled) {
-    onGoHome(HomeMenuItem::AI_MODELS);
+    onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }
   if (result != AiModelClient::Result::Ok) {

@@ -110,3 +110,65 @@ TEST_F(AiConfigurationTest, CorruptRecordFailsClosed) {
   EXPECT_EQ(configuration.provider, AiProvider::None);
   EXPECT_STREQ(configuration.apiKey, "");
 }
+
+TEST_F(AiConfigurationTest, PreservesKeysAcrossProviderChanges) {
+  AiConfiguration config;
+  config.provider = AiProvider::OpenCode;
+  std::strcpy(config.apiKey, "opencode-key");
+  ASSERT_TRUE(AiConfigurationStore::save(config));
+  ASSERT_TRUE(AiConfigurationStore::load(config));
+  ASSERT_TRUE(AiConfigurationStore::selectProvider(config, AiProvider::Anthropic));
+  EXPECT_STREQ(config.apiKey, "");
+  std::strcpy(config.apiKey, "anthropic-key");
+  ASSERT_TRUE(AiConfigurationStore::save(config));
+  ASSERT_TRUE(AiConfigurationStore::load(config));
+  EXPECT_STREQ(config.providerKeys[static_cast<size_t>(AiProvider::OpenCode)], "opencode-key");
+  EXPECT_STREQ(config.providerKeys[static_cast<size_t>(AiProvider::Anthropic)], "anthropic-key");
+  ASSERT_TRUE(AiConfigurationStore::selectProvider(config, AiProvider::OpenCode));
+  EXPECT_STREQ(config.apiKey, "opencode-key");
+  ASSERT_TRUE(AiConfigurationStore::save(config));
+  ASSERT_TRUE(AiConfigurationStore::load(config));
+  EXPECT_STREQ(config.apiKey, "opencode-key");
+  EXPECT_STREQ(config.providerKeys[static_cast<size_t>(AiProvider::Anthropic)], "anthropic-key");
+}
+
+TEST_F(AiConfigurationTest, MigratesVersionOneKeyWithoutLosingIt) {
+  struct Legacy {
+    uint32_t version;
+    AiProvider provider;
+    char endpoint[AiConfiguration::MAX_ENDPOINT_BYTES + 1];
+    char model[AiConfiguration::MAX_MODEL_BYTES + 1];
+    char apiKey[AiConfiguration::MAX_KEY_BYTES + 1];
+  } legacy{};
+  legacy.version = 1;
+  legacy.provider = AiProvider::Anthropic;
+  std::strcpy(legacy.apiKey, "existing-key");
+  present = true;
+  const auto* bytes = reinterpret_cast<const uint8_t*>(&legacy);
+  values["config"] = std::vector<uint8_t>(bytes, bytes + sizeof(legacy));
+  AiConfiguration config;
+  ASSERT_TRUE(AiConfigurationStore::load(config));
+  EXPECT_STREQ(config.apiKey, "existing-key");
+  EXPECT_STREQ(config.providerKeys[static_cast<size_t>(AiProvider::Anthropic)], "existing-key");
+  ASSERT_TRUE(AiConfigurationStore::save(config));
+  ASSERT_TRUE(AiConfigurationStore::load(config));
+  EXPECT_STREQ(config.apiKey, "existing-key");
+}
+
+TEST_F(AiConfigurationTest, ClearingOneKeyKeepsOtherProviders) {
+  AiConfiguration config;
+  config.provider = AiProvider::OpenCode;
+  std::strcpy(config.apiKey, "opencode-key");
+  ASSERT_TRUE(AiConfigurationStore::save(config));
+  ASSERT_TRUE(AiConfigurationStore::load(config));
+  ASSERT_TRUE(AiConfigurationStore::selectProvider(config, AiProvider::Anthropic));
+  std::strcpy(config.apiKey, "anthropic-key");
+  ASSERT_TRUE(AiConfigurationStore::save(config));
+  ASSERT_TRUE(AiConfigurationStore::load(config));
+  config.apiKey[0] = '\0';
+  ASSERT_TRUE(AiConfigurationStore::save(config));
+  ASSERT_TRUE(AiConfigurationStore::load(config));
+  EXPECT_STREQ(config.apiKey, "");
+  ASSERT_TRUE(AiConfigurationStore::selectProvider(config, AiProvider::OpenCode));
+  EXPECT_STREQ(config.apiKey, "opencode-key");
+}

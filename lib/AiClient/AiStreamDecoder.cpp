@@ -15,9 +15,11 @@ bool copyField(char* destination, const size_t capacity, const char* text, const
 }
 }  // namespace
 
-AiStreamDecoder::AiStreamDecoder(const Format format, const DeltaCallback callback, void* const context)
+AiStreamDecoder::AiStreamDecoder(const Format format, const DeltaCallback callback, void* const context,
+                                 const EventCallback onEvent)
     : format(format),
       callback(callback),
+      onEvent(onEvent),
       context(context),
       callbacks{this,          onKey,       onString,     onNumber,   onBool,  onNull,
                 onObjectStart, onObjectEnd, onArrayStart, onArrayEnd, onPrefix},
@@ -94,6 +96,10 @@ bool AiStreamDecoder::dispatch() {
     if (parser.hasError() || failed) return !(failed = true);
   }
   if (!validator.complete() || depth != 0) return !(failed = true);
+  if (onEvent != nullptr && length > 0 && !onEvent(context, event, length)) {
+    callbackStopped = true;
+    return !(failed = true);
+  }
   if (format == Format::Anthropic) {
     if (strcmp(type, "message_start") == 0) started = true;
     if (strcmp(type, "message_stop") == 0) {

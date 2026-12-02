@@ -1,7 +1,8 @@
 #pragma once
 
+#include <AiConfiguration.h>
+
 #include "activities/UiListActivity.h"
-#include "network/AiConfiguration.h"
 
 // Entry screen for AI configuration: open the web UI, pick a provider, and run
 // a streamed debug prompt against the saved model.

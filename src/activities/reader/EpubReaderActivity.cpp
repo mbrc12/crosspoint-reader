@@ -1,5 +1,6 @@
 #include "EpubReaderActivity.h"
 
+#include <AiConfiguration.h>
 #include <BlePageTurner.h>
 #include <Epub/Page.h>
 #include <Epub/blocks/TextBlock.h>
@@ -26,6 +27,7 @@
 #include <limits>
 
 #include "../../util/BookmarkFile.h"
+#include "AiChatActivity.h"
 #include "BookFontSystem.h"
 #include "BookmarkEntry.h"
 #include "ChapterBuildGate.h"
@@ -1342,6 +1344,28 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
           });
       break;
     }
+    case EpubReaderMenuActivity::MenuAction::ASK_AI: {
+      if (!section || !currentPageVisibleOffset.has_value()) {
+        requestUpdate();
+        break;
+      }
+      // The bound is the furthest point read this session, so paging back does
+      // not hide text the reader already saw. On the current page the reader has
+      // seen all of it, so the next page's offset is the exact cut.
+      const auto nextOffset = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(section->currentPage + 1));
+      if (nextOffset.has_value() && static_cast<uint16_t>(currentSpineIndex) == aiReadChapter &&
+          *nextOffset > aiReadOffset) {
+        aiReadOffset = *nextOffset;
+      }
+      if (static_cast<uint16_t>(currentSpineIndex) > aiReadChapter) {
+        aiReadChapter = static_cast<uint16_t>(currentSpineIndex);
+        aiReadOffset = nextOffset.has_value() ? *nextOffset : 0;
+      }
+      startActivityForResult(
+          std::make_unique<AiChatActivity>(renderer, mappedInput, *epub, aiReadChapter, aiReadOffset),
+          [this](const ActivityResult&) { requestUpdate(); });
+      break;
+    }
     case EpubReaderMenuActivity::MenuAction::DICTIONARY: {
       openDictionaryWordSelect();
       break;
@@ -2049,6 +2073,13 @@ void EpubReaderActivity::renderBook() {
     pageLoadRetryCount = 0;
 
     currentPageVisibleOffset = p->visibleTextOffset;
+    // The furthest point reached, not the current one: a reader who pages back
+    // has still read what lies ahead of them in this session.
+    if (static_cast<uint16_t>(currentSpineIndex) > aiReadChapter ||
+        (static_cast<uint16_t>(currentSpineIndex) == aiReadChapter && p->visibleTextOffset > aiReadOffset)) {
+      aiReadChapter = static_cast<uint16_t>(currentSpineIndex);
+      aiReadOffset = p->visibleTextOffset;
+    }
     currentPageFootnotes = std::move(p->footnotes);
     currentPageLinks = std::move(p->links);
     currentPageLinkMarginLeft = orientedMarginLeft;

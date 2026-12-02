@@ -1,7 +1,8 @@
 #pragma once
 
+#include <AiConfiguration.h>
+
 #include "activities/UiListActivity.h"
-#include "network/AiConfiguration.h"
 #include "network/AiProviderInfo.h"
 
 // Providers the user can pick a model from. Unconfigured providers stay listed

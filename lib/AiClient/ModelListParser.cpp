@@ -18,8 +18,8 @@ bool copyField(char* destination, const size_t capacity, const char* value, cons
 // non-chat entry is dropped and an unlabeled one is judged by its id.
 bool isLanguageModel(const char* id, const char* kind) {
   if (kind[0] != '\0') return strcmp(kind, "chat") == 0 || strcmp(kind, "model") == 0;
-  static constexpr const char* NON_CHAT[] = {"embedding", "whisper", "tts-", "dall-e", "moderation", "rerank",
-                                             "-decision", "guard"};
+  static constexpr const char* NON_CHAT[] = {"embedding",  "whisper", "tts-",      "dall-e",
+                                             "moderation", "rerank",  "-decision", "guard"};
   for (const char* marker : NON_CHAT) {
     if (strstr(id, marker) != nullptr) return false;
   }

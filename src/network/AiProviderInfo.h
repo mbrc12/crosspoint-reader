@@ -1,9 +1,9 @@
 #pragma once
 
+#include <AiConfiguration.h>
+
 #include <cstddef>
 #include <cstdint>
-
-#include "AiConfiguration.h"
 
 // Providers offered in the on-device model picker. A provider with no stored
 // credential cannot list models; selecting it sends the user to the web UI.

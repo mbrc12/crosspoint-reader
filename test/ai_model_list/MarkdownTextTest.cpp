@@ -29,9 +29,7 @@ TEST(MarkdownText, CodeFencesKeepTheirLines) {
   EXPECT_EQ(convert("```\nint main() {\n  return 0;\n}\n```"), "int main() {\n  return 0;\n}");
 }
 
-TEST(MarkdownText, CollapsesBlankLinesAndTrimsEnds) {
-  EXPECT_EQ(convert("one\n\n\n\n two \n\n"), "one\n\ntwo");
-}
+TEST(MarkdownText, CollapsesBlankLinesAndTrimsEnds) { EXPECT_EQ(convert("one\n\n\n\n two \n\n"), "one\n\ntwo"); }
 
 TEST(MarkdownText, StopsAtTheByteBudget) {
   const std::string text = convert("alpha\nbeta\ngamma", 7);

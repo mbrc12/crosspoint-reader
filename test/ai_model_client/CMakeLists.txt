@@ -20,6 +20,8 @@ if(EXISTS ${ARDUINOJSON_DIR}/ArduinoJson.h)
     AiChatClientTest.cpp
     ${REPO_ROOT}/src/network/AiChatClient.cpp
     ${REPO_ROOT}/lib/AiClient/AiStreamDecoder.cpp
+    ${REPO_ROOT}/lib/AiClient/AiProtocol.cpp
+    ${REPO_ROOT}/lib/AiClient/AiToolCalls.cpp
   )
   target_include_directories(AiModelClientTest PRIVATE ${ARDUINOJSON_DIR})
 endif()

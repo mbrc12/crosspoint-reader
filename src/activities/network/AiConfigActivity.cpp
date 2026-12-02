@@ -6,17 +6,12 @@
 #include <Memory.h>
 
 #include "AiModelPickActivity.h"
-#include "AiProviderListActivity.h"
 #include "AiPromptActivity.h"
+#include "AiProviderListActivity.h"
 #include "activities/ActivityManager.h"
 #include "components/CatalogScreens.h"
 #include "components/UiAppHelpers.h"
 #include "network/AiProviderInfo.h"
-
-
-
-
-
 
 namespace fui = freeink::ui;
 
@@ -41,7 +36,7 @@ void AiConfigActivity::refresh() {
   requestUpdate();
 }
 
-const char* AiConfigActivity::headerTitle() const { return tr(STR_AI_MODELS); }
+const char* AiConfigActivity::headerTitle() const { return tr(STR_AI_CONFIGURATION); }
 
 void AiConfigActivity::buildScreen(UiScreen& screen) {
   catalogScreenHeader(screen, renderer, headerTitle());
@@ -61,14 +56,14 @@ void AiConfigActivity::buildScreen(UiScreen& screen) {
 
   static fui::ListItem items[3];
   items[0] = fui::ListItem{};
-  items[0].label = "Configure models";
+  items[0].label = tr(STR_AI_CONFIGURE_MODELS);
   items[0].actionValue = ROW_CONFIGURE;
   items[1] = fui::ListItem{};
-  items[1].label = "Choose model";
+  items[1].label = tr(STR_AI_CHOOSE_MODEL);
   items[1].subtitle = modelLine;
   items[1].actionValue = ROW_CHOOSE;
   items[2] = fui::ListItem{};
-  items[2].label = "Debug: stream a test answer";
+  items[2].label = tr(STR_AI_DEBUG_STREAM);
   items[2].subtitle = configuration.model[0] ? configuration.model : tr(STR_AI_NO_MODEL);
   items[2].actionValue = ROW_DEBUG;
 

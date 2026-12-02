@@ -1,5 +1,6 @@
 #include "EpubReaderMenuActivity.h"
 
+#include <AiConfiguration.h>
 #include <BlePageTurner.h>
 #include <GfxRenderer.h>
 #include <HalFrontlight.h>
@@ -14,6 +15,16 @@
 #include "util/SlideSwitch.h"
 
 namespace fui = freeink::ui;
+
+namespace {
+// The chat entry is pointless until a provider and a model are chosen, and it
+// stays hidden rather than opening a screen that can only report that.
+bool aiConfigured() {
+  AiConfiguration configuration;
+  if (!AiConfigurationStore::load(configuration)) return false;
+  return configuration.provider != AiProvider::None && configuration.model[0] != '\0';
+}
+}  // namespace
 
 EpubReaderMenuActivity::EpubReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                const std::string& title, const int currentPage, const int totalPages,
@@ -65,6 +76,12 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
                                             const bool hasBookmarks, const bool hasClippings) {
   items.clear();
   items.reserve(MAX_MENU_ITEMS);
+  if (aiConfigured()) {
+    items.push_back({MenuAction::ASK_AI, StrId::STR_AI_CHAT});
+  }
+  if (SETTINGS.dictionaryName[0] != '\0') {
+    items.push_back({MenuAction::DICTIONARY, StrId::STR_LOOKUP});
+  }
   items.push_back({MenuAction::SELECT_CHAPTER, StrId::STR_SELECT_CHAPTER});
   if (hasFootnotes) {
     items.push_back({MenuAction::FOOTNOTES, StrId::STR_FOOTNOTES});
@@ -85,9 +102,6 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
   }
   if (bleturner::status().compiledIn && SETTINGS.ble.peerAddr[0] != '\0') {
     items.push_back({MenuAction::BLUETOOTH, StrId::STR_BT_PAGE_TURNER});
-  }
-  if (SETTINGS.dictionaryName[0] != '\0') {
-    items.push_back({MenuAction::DICTIONARY, StrId::STR_LOOKUP});
   }
   items.push_back({MenuAction::ROTATE_SCREEN, StrId::STR_ORIENTATION});
   items.push_back({MenuAction::AUTO_PAGE_TURN, StrId::STR_AUTO_TURN_PAGES_PER_MIN});

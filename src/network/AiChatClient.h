@@ -1,40 +1,47 @@
 #pragma once
 
+#include <AiConfiguration.h>
+#include <AiProtocol.h>
 #include <AiStreamDecoder.h>
+#include <AiToolCalls.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
-#include "AiConfiguration.h"
+namespace ai {
+struct ToolResult;
+}
 
+// Streams one chat turn, executing the tool calls the model asks for and
+// repeating the request until it answers in text. Provider differences live in
+// ai::Protocol, so nothing here branches on the provider.
 class AiChatClient {
  public:
-  enum class Role : uint8_t { User, Assistant };
-  struct Message {
-    Role role;
-    const char* text;
-  };
-  struct Request {
-    const char* system;
-    const Message* messages;
-    size_t messageCount;
-    const char* sessionId;
-  };
   enum class Result {
     Ok,
     NotConfigured,
-    Unsupported,
     InvalidRequest,
     OutOfMemory,
     NetworkError,
     HttpError,
     InvalidResponse,
-    Cancelled
+    ToolRoundsExceeded,
+    Cancelled,
   };
   using AbortCallback = bool (*)(void* context);
+  static constexpr uint8_t MAX_TOOL_ROUNDS = 64;
 
-  // The caller owns request strings and callback context for this synchronous request.
-  static Result stream(const AiConfiguration& configuration, const Request& request,
-                       AiStreamDecoder::DeltaCallback onDelta, void* deltaContext, AbortCallback shouldAbort,
-                       void* abortContext, int& httpStatus);
+  // Answers the calls a reply asked for. Passed in rather than reaching for the
+  // book digest, so this client stays free of the storage layer.
+  struct ToolHandler {
+    bool (*run)(void* context, const AiToolCalls& calls, std::vector<ai::ToolResult>& results) = nullptr;
+    void* context = nullptr;
+  };
+
+  // A handler with no `run` disables tool declarations. Tool rounds are appended
+  // as the turn proceeds; the caller's history is left untouched.
+  static Result converse(const AiConfiguration& configuration, ai::Request& request,
+                         AiStreamDecoder::DeltaCallback onDelta, void* deltaContext, const ToolHandler& tools,
+                         AbortCallback shouldAbort, void* abortContext, int& httpStatus);
 };

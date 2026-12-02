@@ -29,7 +29,7 @@ std::string stripInline(const std::string& line) {
       ++i;
       continue;
     }
-    if ((c == '*' || c == '_') ) {
+    if ((c == '*' || c == '_')) {
       if (i + 1 < line.size() && line[i + 1] == c) {
         i += 2;  // ** or __
       } else {

@@ -1,0 +1,9 @@
+{
+  "name": "md4c",
+  "version": "0.5.2",
+  "description": "Markdown parser with a SAX-style callback API (MIT). Vendored upstream source.",
+  "build": { "flags": ["-DMD4C_USE_UTF8"] },
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*"
+}

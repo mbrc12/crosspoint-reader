@@ -1,8 +1,7 @@
 #pragma once
 
+#include <AiConfiguration.h>
 #include <ModelListParser.h>
-
-#include "AiConfiguration.h"
 
 class AiModelClient {
  public:

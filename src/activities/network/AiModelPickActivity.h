@@ -1,9 +1,10 @@
 #pragma once
 
+#include <AiConfiguration.h>
+
 #include <memory>
 
 #include "activities/CatalogActivity.h"
-#include "network/AiConfiguration.h"
 
 // Lists the models a provider offers and saves the chosen one. Selection is
 // reported by finishing without a cancellation result.

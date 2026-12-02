@@ -15,12 +15,16 @@ class AiStreamDecoder {
  public:
   enum class Format : uint8_t { OpenAi, Anthropic };
   using DeltaCallback = bool (*)(void* context, const char* text, size_t length);
+  // Receives each fully validated event payload (the JSON after "data:"), which
+  // is how tool calls reach AiToolCalls without teaching this decoder every
+  // provider's tool-call shape.
+  using EventCallback = bool (*)(void* context, const char* json, size_t length);
   static constexpr size_t MAX_LINE = 4096;
   static constexpr size_t MAX_EVENT = 4096;
   static constexpr size_t MAX_DELTA = 2047;
   static constexpr uint8_t MAX_DEPTH = 12;
 
-  AiStreamDecoder(Format format, DeltaCallback callback, void* context);
+  AiStreamDecoder(Format format, DeltaCallback callback, void* context, EventCallback onEvent = nullptr);
   bool feed(const char* data, size_t length);
   bool complete() const;
   bool cancelled() const { return callbackStopped; }
@@ -53,6 +57,7 @@ class AiStreamDecoder {
 
   Format format;
   DeltaCallback callback;
+  EventCallback onEvent;
   void* context;
   JsonCallbacks callbacks;
   StreamingJsonParser parser;

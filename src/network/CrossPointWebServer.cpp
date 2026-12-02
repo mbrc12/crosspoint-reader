@@ -1,5 +1,6 @@
 #include "CrossPointWebServer.h"
 
+#include <AiConfiguration.h>
 #include <ArduinoJson.h>
 #include <BoardConfig.h>
 #include <BookKey.h>
@@ -37,7 +38,6 @@
 #include <cstring>
 #include <string_view>
 
-#include "AiConfiguration.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
@@ -2150,14 +2150,18 @@ void CrossPointWebServer::handlePostAiConfiguration() {
     server->send(400, "application/json", "{\"error\":\"invalid configuration\"}");
     return;
   }
-  // A destination change invalidates both the credential and the chosen model:
-  // a key issued for one provider must never reach another, and a model id only
-  // exists for the provider it was listed from. The device picks the model.
-  if (provider != static_cast<int>(configuration->provider) || strcmp(endpoint, configuration->endpoint) != 0) {
-    configuration->apiKey[0] = '\0';
-    configuration->model[0] = '\0';
+  const bool providerChanged = provider != static_cast<int>(configuration->provider);
+  const bool endpointChanged = strcmp(endpoint, configuration->endpoint) != 0;
+  if (endpointChanged) configuration->model[0] = '\0';
+  if (!AiConfigurationStore::selectProvider(*configuration, static_cast<AiProvider>(provider))) {
+    server->send(400, "application/json", "{\"error\":\"invalid configuration\"}");
+    return;
   }
-  configuration->provider = static_cast<AiProvider>(provider);
+  // A compatible endpoint is user-controlled; do not send its previous key to
+  // a different endpoint without an explicit key submission.
+  if (provider == static_cast<int>(AiProvider::OpenAiCompatible) && !providerChanged && endpointChanged) {
+    configuration->apiKey[0] = '\0';
+  }
   memcpy(configuration->endpoint, endpoint, strlen(endpoint) + 1);
   if (key) memcpy(configuration->apiKey, key, strlen(key) + 1);
   if (!AiConfigurationStore::save(*configuration)) {
