@@ -24,6 +24,12 @@ class AiChatActivity final : public Activity {
  public:
   AiChatActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, Epub& epub, uint16_t chapter,
                  uint32_t charOffset);
+  // Sends `prompt` as the first question once the transcript is open, with
+  // `passage` given to the model as the text under discussion.
+  void setExplainRequest(std::string prompt, std::string passage) {
+    explainPrompt = std::move(prompt);
+    explainPassage = std::move(passage);
+  }
   ~AiChatActivity() override;
 
   void onEnter() override;
@@ -57,6 +63,8 @@ class AiChatActivity final : public Activity {
   std::string streamed;
   std::string toolStatus;
   std::string pendingQuery;
+  std::string explainPrompt;
+  std::string explainPassage;
   std::string errorText;
   State state = State::Idle;
   Tab tab = Tab::Preset;

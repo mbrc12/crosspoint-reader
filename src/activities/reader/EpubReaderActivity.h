@@ -40,6 +40,8 @@ class EpubReaderActivity final : public ReaderActivity {
   std::optional<uint32_t> currentPageVisibleOffset;
   // Furthest point read in this book this session, as chapter plus offset. The
   // AI boundary uses it so paging back does not re-hide text already read.
+  // A pending explain: the next text selection opens the chat, not the dictionary.
+  bool explainSelectionPending = false;
   uint16_t aiReadChapter = 0;
   uint32_t aiReadOffset = 0;
   std::optional<uint32_t> pendingOffsetJump;
@@ -224,6 +226,8 @@ class EpubReaderActivity final : public ReaderActivity {
   // Opens the book chat with the spoiler boundary set to the end of what has
   // been read so far: the furthest page reached, not just this page.
   void openAiChat();
+  void openAiTools();
+  void openAiExplain(const std::string& passage);
   // Selection to restore when returning from a dictionary lookup.
   ClipSelectionActivity::Selection pendingLookupSelection;
   ClipSelectionActivity::Selection lookupReturnSelection;

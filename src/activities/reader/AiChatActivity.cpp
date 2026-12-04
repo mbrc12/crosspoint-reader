@@ -135,6 +135,12 @@ void AiChatActivity::onEnter() {
   layoutDirty = true;
   scrollLine = INT_MAX;
   requestUpdateAndWait();
+
+  if (!explainPrompt.empty() && state != State::Error) {
+    const std::string prompt = std::move(explainPrompt);
+    explainPrompt.clear();
+    ask(prompt.c_str());
+  }
 }
 
 void AiChatActivity::onExit() {
@@ -333,6 +339,7 @@ bool AiChatActivity::appendDelta(void* context, const char* text, const size_t l
 // prompt states the reader's position and what is available around it.
 std::string AiChatActivity::positionPrompt() const {
   char line[192];
+  std::string prompt;
   if (digest) {
     bookdigest::ChapterInfo info;
     if (digest->chapter(chapter, info)) {
@@ -342,12 +349,20 @@ std::string AiChatActivity::positionPrompt() const {
                "position and read earlier chapters only when the question needs them.",
                static_cast<unsigned>(chapter), static_cast<unsigned>(digest->chapterCount()), info.title.c_str(),
                static_cast<unsigned>(charOffset));
-      return line;
+      prompt = line;
     }
   }
-  snprintf(line, sizeof(line), "\n\nThe reader is at chapter %u (0-based). Later chapters are not available.",
-           static_cast<unsigned>(chapter));
-  return line;
+  if (prompt.empty()) {
+    snprintf(line, sizeof(line), "\n\nThe reader is at chapter %u (0-based). Later chapters are not available.",
+             static_cast<unsigned>(chapter));
+    prompt = line;
+  }
+  if (!explainPassage.empty()) {
+    prompt += ai::prompt::EXPLAIN_PASSAGE_PREFIX;
+    prompt += explainPassage;
+    prompt += ai::prompt::EXPLAIN_PASSAGE_SUFFIX;
+  }
+  return prompt;
 }
 
 bool AiChatActivity::runTools(void* context, const AiToolCalls& calls, std::vector<ai::ToolResult>& results) {

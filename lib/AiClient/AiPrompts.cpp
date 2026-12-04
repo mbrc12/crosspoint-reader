@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <Utf8.h>
 
 #include <cstring>
 #include <string>
@@ -76,6 +77,18 @@ const char* systemPrompt() { return systemBuffer[0] != '\0' ? systemBuffer : SYS
 const char* recapPrompt() { return recapBuffer[0] != '\0' ? recapBuffer : RECAP; }
 const char* briefRecapPrompt() { return briefRecapBuffer.empty() ? BRIEF_RECAP : briefRecapBuffer.c_str(); }
 const char* charactersPrompt() { return charactersBuffer[0] != '\0' ? charactersBuffer : CHARACTERS; }
+std::string explainMessage(const std::string& passage, const size_t previewChars) {
+  // Cut on a codepoint boundary so the italics never carry half a character.
+  const auto* cursor = reinterpret_cast<const unsigned char*>(passage.c_str());
+  const auto* end = cursor;
+  for (size_t i = 0; i < previewChars && *end != '\0'; ++i) utf8NextCodepoint(&end);
+  std::string message = "*";
+  message.append(passage.data(), static_cast<size_t>(end - cursor));
+  message += "\xE2\x80\xA6*\n\n";  // an ellipsis inside the italics
+  message += EXPLAIN_INSTRUCTION;
+  return message;
+}
+
 const char* themePrompt() { return themeBuffer.empty() ? THEME : themeBuffer.c_str(); }
 
 }  // namespace prompt

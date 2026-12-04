@@ -1,6 +1,7 @@
 #include "EpubReaderActivity.h"
 
 #include <AiConfiguration.h>
+#include <AiPrompts.h>
 #include <BlePageTurner.h>
 #include <Epub/Page.h>
 #include <Epub/blocks/TextBlock.h>
@@ -28,6 +29,7 @@
 
 #include "../../util/BookmarkFile.h"
 #include "AiChatActivity.h"
+#include "AiToolsActivity.h"
 #include "BookFontSystem.h"
 #include "BookmarkEntry.h"
 #include "ChapterBuildGate.h"
@@ -385,22 +387,23 @@ void EpubReaderActivity::openReaderMenu() {
   const ChapterPosition position = chapterPosition();
   const int bookProgressPercent = bookPercentFor(position);
 
-  startActivityForResult(std::make_unique<EpubReaderMenuActivity>(
-                             renderer, mappedInput, epub->getTitle(), position.displayPage(), position.totalPages,
-                             bookProgressPercent, SETTINGS.orientation, !currentPageFootnotes.empty(),
-                             !cachedBookmarks.empty(), CLIPPINGS.hasClippings(), selectedMenuAction),
-                         [this](const ActivityResult& result) {
-                           const auto& menu = std::get<MenuResult>(result.data);
+  startActivityForResult(
+      std::make_unique<EpubReaderMenuActivity>(
+          renderer, mappedInput, epub->getTitle(), position.displayPage(), position.totalPages, bookProgressPercent,
+          SETTINGS.orientation, !currentPageFootnotes.empty(), !cachedBookmarks.empty(), CLIPPINGS.hasClippings(),
+          epub && FsHelpers::hasEpubExtension(epub->getPath()), selectedMenuAction),
+      [this](const ActivityResult& result) {
+        const auto& menu = std::get<MenuResult>(result.data);
 
-                           if (SETTINGS.orientation != menu.orientation) {
-                             applyOrientation(menu.orientation);
-                           }
+        if (SETTINGS.orientation != menu.orientation) {
+          applyOrientation(menu.orientation);
+        }
 
-                           toggleAutoPageTurn(menu.pageTurnOption);
-                           if (!result.isCancelled) {
-                             onReaderMenuConfirm(static_cast<EpubReaderMenuActivity::MenuAction>(menu.action));
-                           }
-                         });
+        toggleAutoPageTurn(menu.pageTurnOption);
+        if (!result.isCancelled) {
+          onReaderMenuConfirm(static_cast<EpubReaderMenuActivity::MenuAction>(menu.action));
+        }
+      });
 }
 
 // Runs on the render task, under its lock, right before every chapter build. The page turner's
@@ -556,6 +559,44 @@ void EpubReaderActivity::idlePrewarmTick() {
   }
 }
 
+// The AI entry point: the chat itself, or a passage to explain.
+void EpubReaderActivity::openAiTools() {
+  auto tools = makeUniqueNoThrow<AiToolsActivity>(renderer, mappedInput);
+  if (!tools) {
+    LOG_ERR("ERS", "OOM: AI tools menu");
+    requestUpdate();
+    return;
+  }
+  startActivityForResult(std::move(tools), [this](const ActivityResult& result) {
+    if (result.isCancelled) {
+      requestUpdate();
+      return;
+    }
+    const auto* choice = std::get_if<MenuResult>(&result.data);
+    if (!choice) return;
+    if (choice->action == static_cast<int>(AiToolsActivity::Action::Explain)) {
+      // The selection returns through the clipping path; the reader then opens
+      // the chat with that text instead of the dictionary.
+      explainSelectionPending = true;
+      openDictionaryWordSelect();
+      return;
+    }
+    startActivityForResult(std::make_unique<AiChatActivity>(renderer, mappedInput, *epub, aiReadChapter, aiReadOffset),
+                           [this](const ActivityResult&) { requestUpdate(); });
+  });
+}
+
+void EpubReaderActivity::openAiExplain(const std::string& passage) {
+  auto chat = makeUniqueNoThrow<AiChatActivity>(renderer, mappedInput, *epub, aiReadChapter, aiReadOffset);
+  if (!chat) {
+    LOG_ERR("ERS", "OOM: AI chat for explain");
+    requestUpdate();
+    return;
+  }
+  chat->setExplainRequest(ai::prompt::explainMessage(passage, 60), passage);
+  startActivityForResult(std::move(chat), [this](const ActivityResult&) { requestUpdate(); });
+}
+
 void EpubReaderActivity::openDictionaryWordSelect() {
   if (SETTINGS.dictionaryName[0] == '\0') {
     pendingLookupSelection = {};
@@ -634,10 +675,18 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
                                                bookTitle = std::move(bookTitle), author = std::move(author),
                                                chapterTitle = std::move(chapterTitle)](const ActivityResult& result) {
     if (result.isCancelled) {
+      explainSelectionPending = false;
       requestUpdate();
       return;
     }
     const auto& clipping = std::get<ClippingResult>(result.data);
+    if (explainSelectionPending) {
+      // The reader chose Explain: the selection becomes the passage under
+      // discussion, and nothing is saved as a clipping.
+      explainSelectionPending = false;
+      openAiExplain(clipping.text);
+      return;
+    }
     const uint16_t startPage = static_cast<uint16_t>(pageNumber + clipping.startPageOffset);
     const uint16_t endPage = static_cast<uint16_t>(pageNumber + clipping.endPageOffset);
     if (section && currentSpineIndex == spineIndex && endPage < section->pageCount) {
@@ -1344,26 +1393,8 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
           });
       break;
     }
-    case EpubReaderMenuActivity::MenuAction::ASK_AI: {
-      if (!section || !currentPageVisibleOffset.has_value()) {
-        requestUpdate();
-        break;
-      }
-      // The bound is the furthest point read this session, so paging back does
-      // not hide text the reader already saw. On the current page the reader has
-      // seen all of it, so the next page's offset is the exact cut.
-      const auto nextOffset = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(section->currentPage + 1));
-      if (nextOffset.has_value() && static_cast<uint16_t>(currentSpineIndex) == aiReadChapter &&
-          *nextOffset > aiReadOffset) {
-        aiReadOffset = *nextOffset;
-      }
-      if (static_cast<uint16_t>(currentSpineIndex) > aiReadChapter) {
-        aiReadChapter = static_cast<uint16_t>(currentSpineIndex);
-        aiReadOffset = nextOffset.has_value() ? *nextOffset : 0;
-      }
-      startActivityForResult(
-          std::make_unique<AiChatActivity>(renderer, mappedInput, *epub, aiReadChapter, aiReadOffset),
-          [this](const ActivityResult&) { requestUpdate(); });
+    case EpubReaderMenuActivity::MenuAction::AI_TOOLS: {
+      openAiTools();
       break;
     }
     case EpubReaderMenuActivity::MenuAction::DICTIONARY: {
@@ -3315,7 +3346,8 @@ void EpubReaderActivity::applyReaderTextSettings() {
 void EpubReaderActivity::buildMoreActions() {
   using MA = EpubReaderMenuActivity::MenuAction;
   EpubReaderMenuActivity::buildMenuItems(moreItems, !currentPageFootnotes.empty(), !cachedBookmarks.empty(),
-                                         CLIPPINGS.hasClippings());
+                                         CLIPPINGS.hasClippings(),
+                                         epub && FsHelpers::hasEpubExtension(epub->getPath()));
   moreItems.erase(std::remove_if(moreItems.begin(), moreItems.end(),
                                  [](const auto& item) {
                                    return item.action == MA::SELECT_CHAPTER || item.action == MA::TEXT_SETTINGS;
